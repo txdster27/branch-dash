@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Branch Dash VR</title>
+<style>
+body{margin:0;overflow:hidden;background:#123;font-family:system-ui,sans-serif;color:#fff}
+#ui{position:fixed;left:16px;top:16px;max-width:340px;background:#1b3a2f;padding:16px;border-radius:12px}
+h1{margin:0 0 8px}
+button{font-size:18px;padding:10px 18px;border:0;border-radius:8px;background:#ffb627;color:#222}
+</style>
+</head>
+<body>
+<div id="ui">
+  <h1>Branch Dash</h1>
+  <p>Push off the ground and walls with your hands to move. Run from the red critters. If you get tagged, you're it, so tag one back. Walk into a portal to pick a mode. Squeeze a grip button to return to the lobby.</p>
+  <button id="go" disabled>Checking for VR…</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xb8cfc9);
+scene.fog = new THREE.Fog(0xb8cfc9, 18, 70);
+const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.05, 100);
+const rig = new THREE.Group();
+rig.add(camera);
+scene.add(rig);
+camera.position.set(0,1.6,0);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x3a4a28, .75));
+const sun = new THREE.DirectionalLight(0xffe2b0, .8);
+sun.position.set(10,20,5);
+scene.add(sun);
+
+function grain(rx,ry){
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ddd';
+  g.fillRect(0,0,128,128);
+  for (let i=0;i<1400;i++){
+    const v = 110 + Math.random()*145 | 0;
+    g.fillStyle = `rgb(${v},${v},${v})`;
+    g.fillRect(Math.random()*128, Math.random()*128, 2, 3+Math.random()*7);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx,ry);
+  return t;
+}
+const rough = grain(2,2), turf = grain(30,30);
+const mat = (c,map=rough) => new THREE.MeshLambertMaterial({color:c, map});
+const solids = [];
+function block(x,y,z,w,h,d,color){
+  let geo = new THREE.BoxGeometry(w,h,d);
+  if (w === 1 && d === 1) geo = new THREE.CylinderGeometry(.5,.65,h,14);       // trunk
+  else if (w === 3) geo = new THREE.CylinderGeometry(1.75,1.5,h,18);          // leaf deck
+  else if (w === 1.4) geo = new THREE.CylinderGeometry(.72,.9,h,9);           // rock
+  const m = new THREE.Mesh(geo, mat(color, w === 60 && d === 60 ? turf : rough));
+  m.position.set(x,y,z);
+  scene.add(m);
+  solids.push(new THREE.Box3().setFromObject(m));
+}
+// ground and walls
+block(0,-0.5,0, 60,1,60, 0x4f9d4a);
+for (const s of [-1,1]) {
+  block(s*30,3,0, 1,6,60, 0x8a6f52);
+  block(0,3,s*30, 60,6,1, 0x8a6f52);
+}
+// trees with climbable trunks and platforms
+[[-6,-6,2.5],[6,-5,3.5],[-7,5,3],[7,7,2],[0,-10,4],[-18,-16,5],[17,-18,3],[-20,12,4],[19,15,5],[0,21,3],[23,-2,4],[-23,-3,3]].forEach(([x,z,h])=>{
+  block(x,h/2,z, 1,h,1, 0x7a4b2a);
+  block(x,h+0.2,z, 3,0.4,3, 0x2f7d46);
+});
+// stumps and rocks
+[[2,-3,.6],[-3,-1,1],[3,3,1.4],[-2,8,.8],[10,0,1.2],[-10,-1,1.8]]
+  .forEach(([x,z,h])=>block(x,h/2,z, 1.4,h,1.4, 0x9a9a8a));
+for (let i=0;i<20;i++){
+  const a = i*2.4, r = 12 + (i*7)%15, h = .5 + (i%4)*.45;
+  block(Math.cos(a)*r, h/2, Math.sin(a)*r, 1.4,h,1.4, 0x8d8d80);
+}
+
+// rounded scenery (looks only)
+const tier = new THREE.ConeGeometry(1,1,10);
+const needles = [0x2f6a45,0x3b7a4c,0x27573d].map(c => mat(c));
+function pine(x,y,z,i){
+  for (let k=0;k<3;k++){
+    const m = new THREE.Mesh(tier, needles[i%3]);
+    m.scale.set(3-k*.7, 3.5, 3-k*.7);
+    m.position.set(x, y+2+k*2, z);
+    scene.add(m);
+  }
+}
+function blob(x,y,z,r,color){
+  const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r,1), mat(color));
+  m.position.set(x,y,z);
+  scene.add(m);
+}
+for (let i=0;i<44;i++){
+  const a = i/44*Math.PI*2, r = 35 + (i%3)*3;
+  const x = Math.cos(a)*r, z = Math.sin(a)*r, h = 8 + (i%4);
+  const t = new THREE.Mesh(new THREE.CylinderGeometry(.4,.7,h,8), mat(0x5a3a24));
+  t.position.set(x,h/2,z);
+  scene.add(t);
+  pine(x,h*.3,z,i);
+}
+for (let i=0;i<60;i++) blob(Math.sin(i*7.3)*28, .03, Math.cos(i*3.1)*28, .15+(i%3)*.06, 0x3c8a3a);
+
+// push needed to move a sphere out of the solids, or null
+function collide(p, r){
+  const q = p.clone();
+  let hit = false;
+  for (const b of solids){
+    const c = b.clampPoint(q, V());
+    const d = q.distanceTo(c);
+    if (d >= r) continue;
+    hit = true;
+    if (d > 1e-5) q.add(q.clone().sub(c).multiplyScalar((r-d)/d));
+    else { // centre is inside: leave by the nearest face
+      let best = 1e9, axis, val;
+      for (const a of ['x','y','z']) for (const [face,sign] of [[b.min[a],-1],[b.max[a],1]]) {
+        const dist = Math.abs(q[a]-face);
+        if (dist < best){ best = dist; axis = a; val = face + sign*r; }
+      }
+      q[axis] = val;
+    }
+  }
+  return hit ? q.sub(p) : null;
+}
+
+// long arms: each hand reaches 1.5x as far as your real one
+const hands = [0,1].map(i => {
+  const ctrl = renderer.xr.getController(i);
+  rig.add(ctrl);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.09,12,10), mat(0xffb627));
+  scene.add(mesh);
+  return {ctrl, mesh, anchor:null};
+});
+function handPos(h, head){
+  return h.ctrl.getWorldPosition(V()).sub(head).multiplyScalar(1.5).add(head);
+}
+
+function critter(x,z){
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.4,14,12), mat(0xd7382f));
+  body.position.y = 0.45;
+  g.add(body);
+  for (const s of [-1,1]){
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09,8,8), mat(0xffffff));
+    eye.position.set(s*0.14,0.62,0.34);
+    g.add(eye);
+  }
+  for (const s of [-1,1]){
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(.09,.07,.65,8), body.material);
+    arm.position.set(s*.45,.35,.05);
+    arm.rotation.z = s*.5;
+    g.add(arm);
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(.13,10,8), body.material);
+    paw.position.set(s*.62,.08,.05);
+    g.add(paw);
+  }
+  g.position.set(x,0,z);
+  scene.add(g);
+  return {g, body};
+}
+const starts = [[-9,-9],[9,-9],[0,11],[-20,0],[20,4],[3,-22]];
+const bots = starts.map(([x,z]) => critter(x,z));
+const fruit = new THREE.Mesh(new THREE.SphereGeometry(.22,14,12), new THREE.MeshBasicMaterial({color:0xffd21f}));
+scene.add(fruit);
+
+// floating status sign in front of your view
+const cv = document.createElement('canvas');
+cv.width = 512; cv.height = 96;
+const tex = new THREE.CanvasTexture(cv);
+tex.minFilter = THREE.LinearFilter;
+const sign = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, depthTest:false}));
+sign.position.set(0,0.3,-1);
+sign.scale.set(0.6,0.11,1);
+camera.add(sign);
+let shown = '';
+function say(text){
+  if (text === shown) return;
+  shown = text;
+  const c = cv.getContext('2d');
+  c.clearRect(0,0,512,96);
+  c.font = 'bold 40px system-ui';
+  c.textAlign = 'center';
+  c.lineWidth = 8;
+  c.strokeText(text,256,60);
+  c.fillStyle = '#fff';
+  c.fillText(text,256,60);
+  tex.needsUpdate = true;
+}
+
+const vel = V();
+let youAreIt = false, safe = 5, timer = 0, best = 0, target = null;
+const clock = new THREE.Clock();
+
+function move(dt){
+  const head = camera.getWorldPosition(V());
+  const before = rig.position.clone();
+  const pushes = [];
+  let released = false;
+  for (const h of hands){
+    const p = handPos(h, head);
+    const hit = collide(p, 0.09);
+    if (hit){
+      if (!h.anchor) h.anchor = p.clone().add(hit).addScaledVector(hit.normalize(), -0.015);
+      if (p.distanceTo(h.anchor) > 0.7) h.anchor = null; // slipped
+      else pushes.push(h.anchor.clone().sub(p));
+    } else if (h.anchor){ h.anchor = null; released = true; }
+  }
+  if (pushes.length){
+    const m = pushes.reduce((a,b)=>a.add(b), V()).divideScalar(pushes.length);
+    rig.position.add(m);
+    vel.lerp(m.divideScalar(dt), 0.35).clampLength(0,7);
+  } else {
+    if (released) vel.multiplyScalar(1.15).clampLength(0,7);
+    vel.y -= 9.8*dt;
+    rig.position.addScaledVector(vel, dt);
+  }
+  // keep head and body out of solid things
+  for (const [drop,r] of [[0,0.2],[0.6,0.2]]){
+    const p = camera.getWorldPosition(V());
+    p.y -= drop;
+    const hit = collide(p, r);
+    if (!hit) continue;
+    rig.position.add(hit);
+    const n = hit.normalize();
+    const into = vel.dot(n);
+    if (into < 0) vel.addScaledVector(n, -into);
+    if (n.y > 0.7 && !pushes.length){ vel.x *= 0.85; vel.z *= 0.85; }
+  }
+  if (rig.position.y < -0.9 || rig.position.y > 20){ rig.position.copy(before).setY(0); vel.set(0,0,0); }
+  for (const h of hands) h.mesh.position.copy(h.anchor || handPos(h, camera.getWorldPosition(V())));
+}
+
+const modes = ['Survival','Hunter','Fruit Hunt'];
+let mode = 0, score = 0, done = false, record = 0;
+function moveFruit(){
+  fruit.position.set(Math.random()*40-20, .8+Math.random()*.8, Math.random()*40-20);
+  if (collide(fruit.position, .3)) moveFruit();
+}
+function start(m){
+  mode = m; score = 0; timer = 0; safe = 5; youAreIt = false; done = false; target = null;
+  rig.position.set(0,0,0); vel.set(0,0,0);
+  bots.forEach((b,i) => {
+    b.g.position.set(starts[i][0],0,starts[i][1]);
+    b.g.visible = m === 1 || i < 3;
+    b.body.material.color.set(0xd7382f);
+  });
+  fruit.visible = m >= 2;
+  shade.visible = m === 3;
+  shade.position.set(-22,0,-22);
+  if (m === 3) bots.forEach(b => b.g.visible = false);
+  sky(m === 3);
+  moveFruit();
+}
+// trigger switches game mode
+hands.forEach(h => h.ctrl.addEventListener('squeezestart', () => lobby()));
+
+function play(dt){
+  const head = camera.getWorldPosition(V());
+  safe = Math.max(0, safe-dt);
+  if (mode === -1) return inLobby(head);
+  if (mode === 3) return horror(dt, head);
+  if (!safe && !youAreIt && !done) timer += dt;
+  for (const b of bots){
+    if (!b.g.visible) continue;
+    const pos = b.g.position;
+    const to = head.clone().sub(pos).setY(0);
+    const flee = mode === 1 || (youAreIt && b === target);
+    const chase = mode !== 1 && !youAreIt && !safe;
+    if ((flee && to.length() < 14) || chase){
+      const dir = to.normalize().multiplyScalar(flee ? -1 : 1);
+      if (flee && (Math.abs(pos.x) > 26 || Math.abs(pos.z) > 26)) dir.set(-dir.z,0,dir.x);
+      pos.addScaledVector(dir, (flee ? 1.4 : mode === 2 ? 1.3 : 1.8)*dt);
+      pos.x = THREE.MathUtils.clamp(pos.x,-28.5,28.5);
+      pos.z = THREE.MathUtils.clamp(pos.z,-28.5,28.5);
+      b.g.rotation.y = Math.atan2(dir.x,dir.z);
+    }
+    let top = 0;
+    for (const o of solids.slice(5))
+      if (pos.x > o.min.x-.3 && pos.x < o.max.x+.3 && pos.z > o.min.z-.3 && pos.z < o.max.z+.3)
+        top = Math.max(top, o.max.y);
+    pos.y += THREE.MathUtils.clamp(top-pos.y, -4*dt, 1.5*dt);
+
+    const centre = b.body.getWorldPosition(V());
+    const touched = hands.some(h => h.mesh.position.distanceTo(centre) < .55);
+    const caught = !safe && centre.distanceTo(head.clone().setY(head.y-.6)) < .8;
+    if (mode === 1){
+      if (!safe && touched){ b.g.visible = false; score++; if (score === bots.length) done = true; }
+    } else if (flee && !safe && touched){
+      youAreIt = false; safe = 4; timer = 0;
+      b.body.material.color.set(0xd7382f);
+    } else if (chase && caught){
+      safe = 3;
+      if (mode === 0){
+        youAreIt = true; target = b; record = Math.max(record,timer);
+        b.body.material.color.set(0x2f6fe0);
+      } else { score = 0; timer = 0; }
+    }
+  }
+  if (mode === 2 && !done && hands.some(h => h.mesh.position.distanceTo(fruit.position) < .4)){
+    score++;
+    if (score === 10){ done = true; fruit.visible = false; } else moveFruit();
+  }
+  const t = timer|0;
+  say(mode === 0 ? (youAreIt ? "You're it! Tag blue" : `Survival ${t}s  Best ${Math.max(record,timer)|0}s`)
+    : mode === 1 ? (done ? `All tagged in ${t}s!` : `Hunter ${score}/6  ${t}s`)
+    : (done ? `10 fruit in ${t}s!` : `Fruit ${score}/10  ${t}s`));
+}
+function sky(dark){
+  const c = dark ? 0x05060a : 0xb8cfc9;
+  scene.background.set(c); scene.fog.color.set(c);
+  scene.fog.near = dark ? 2 : 18; scene.fog.far = dark ? 16 : 70;
+  sun.intensity = dark ? .05 : 1;
+  if (dark) paint(0x05060a, 0x05060a); else paint(0xc9ded8, 0x4f86c6);
+}
+function label(text,x,y,z,w=1.6){
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#14241c'; g.fillRect(0,0,512,128);
+  g.fillStyle = '#fff'; g.font = 'bold 60px system-ui'; g.textAlign = 'center';
+  g.fillText(text,256,85);
+  const t = new THREE.CanvasTexture(c); t.minFilter = THREE.LinearFilter;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:t}));
+  sp.position.set(x,y,z); sp.scale.set(w,w/4,1); scene.add(sp);
+  return {draw(txt){ g.fillStyle='#14241c'; g.fillRect(0,0,512,128); g.fillStyle='#8f8';
+    g.fillText(txt,256,85); t.needsUpdate = true; }};
+}
+// lobby, far from the arena
+const L = 200;
+block(L,-.5,0, 14,1,14, 0x8b6b45);
+for (const k of [-1,1]){ block(L+k*7,2,0, 1,4,14, 0x6d5238); block(L,2,k*7, 14,4,1, 0x6d5238); }
+const portals = [['Survival',0x44dd66],['Hunter',0xff8833],['Fruit Hunt',0xffdd22],['Horror',0xaa22ff]].map(([n,c],i) => {
+  const x = L-4.5+i*3, z = -5;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(.9,.12,10,32), new THREE.MeshBasicMaterial({color:c}));
+  ring.position.set(x,1.2,z); scene.add(ring);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(.85,32), new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:.35,side:THREE.DoubleSide}));
+  disc.position.copy(ring.position); scene.add(disc);
+  label(n,x,2.6,z);
+  return {x,z,disc};
+});
+// computer: host or join a room with a 4 digit code
+block(L,.35,3.6, 2,.7,.6, 0x333333);
+const screen = label('ROOM ----', L,1.85,3.7);
+const keys = ['1','2','3','4','5','6','7','8','9','CLR','0','JOIN','HOST'].map((k,i) => {
+  const x = L + (i === 12 ? 0 : (1-i%3)*.3), y = 1.45 - Math.floor(i/3)*.2;
+  const m = new THREE.Mesh(new THREE.BoxGeometry(.24,.16,.08), mat(k.length>1 ? 0x2d7d46 : 0x555566));
+  m.position.set(x,y,3.4); scene.add(m);
+  label(k,x,y,3.34,.22);
+  return {k,m,down:false};
+});
+
+// player body: our own furry explorer with goggles
+function avatar(color){
+  const fur = new THREE.MeshLambertMaterial({color});
+  const ball = (r,m=fur) => new THREE.Mesh(new THREE.SphereGeometry(r,16,12), m);
+  const head = new THREE.Group(), body = ball(.24); body.scale.y = 1.3;
+  head.add(ball(.19));
+  for (const k of [-1,1]){
+    const lens = ball(.065, new THREE.MeshBasicMaterial({color:0x66e0ff})); lens.position.set(k*.08,.03,-.17); head.add(lens);
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(.07,.18,8), fur); ear.position.set(k*.12,.21,0); head.add(ear);
+  }
+  const arms = [0,1].map(() => new THREE.Mesh(new THREE.CylinderGeometry(.07,.055,1,8), fur));
+  const paws = [0,1].map(() => ball(.1));
+  scene.add(head, body, ...arms, ...paws);
+  return {head, body, arms, paws, parts:[head,body,...arms,...paws]};
+}
+function pose(a, h, q, hp){
+  a.head.position.copy(h); a.head.quaternion.copy(q);
+  a.body.position.copy(h).y -= .5;
+  const side = V(1,0,0).applyQuaternion(q).setY(0).normalize();
+  hp.forEach((p,i) => {
+    const sh = a.body.position.clone().addScaledVector(side, i ? .25 : -.25); sh.y += .15;
+    // match each hand to the nearer shoulder
+    const d = p.clone().sub(sh), arm = a.arms[i];
+    arm.position.copy(sh).addScaledVector(d,.5);
+    arm.scale.y = d.length();
+    arm.quaternion.setFromUnitVectors(V(0,1,0), d.normalize());
+    a.paws[i].position.copy(p);
+  });
+}
+const me = avatar(0x2f8f9d);
+me.head.visible = me.body.visible = false; // hidden so it never blocks your view
+hands.forEach(h => { h.mesh.visible = false;
+  h.ctrl.addEventListener('connected', e => h.side = e.data.handedness); });
+
+// multiplayer (peer to peer, host passes messages on)
+let peer = null, links = [], code = '', sendWait = 0;
+const others = {};
+function drop(id){ if (!others[id]) return; others[id].parts.forEach(o => scene.remove(o)); delete others[id]; }
+function wire(c){
+  c.on('open', () => { links.push(c); screen.draw('ROOM ' + code + ' ON'); });
+  c.on('data', d => {
+    if (!d || !Array.isArray(d.n) || d.n.length !== 13 || !d.n.every(Number.isFinite)) return;
+    const a = others[d.id] || (others[d.id] = avatar(0xc9682f));
+    a.seen = performance.now();
+    const n = d.n;
+    pose(a, V().fromArray(n,0), new THREE.Quaternion().fromArray(n,3), [V().fromArray(n,7), V().fromArray(n,10)]);
+    if (peer && peer.id.startsWith('branchdash-')) links.forEach(o => o !== c && o.send(d));
+  });
+  c.on('close', () => links = links.filter(o => o !== c));
+}
+function connect(hosting){
+  if (typeof Peer === 'undefined' || code.length !== 4) return screen.draw('NEED 4 DIGITS');
+  if (peer) peer.destroy();
+  links = []; Object.keys(others).forEach(drop);
+  screen.draw('CONNECTING');
+  peer = hosting ? new Peer('branchdash-' + code) : new Peer();
+  peer.on('error', () => screen.draw('TRY AGAIN'));
+  if (hosting){ peer.on('open', () => screen.draw('HOSTING ' + code)); peer.on('connection', wire); }
+  else peer.on('open', () => wire(peer.connect('branchdash-' + code)));
+}
+function press(k){
+  if (k === 'HOST') return connect(true);
+  if (k === 'JOIN') return connect(false);
+  code = k === 'CLR' ? '' : (code + k).slice(0,4);
+  screen.draw('ROOM ' + code.padEnd(4,'-'));
+}
+function network(dt){
+  const h = camera.getWorldPosition(V()), q = camera.getWorldQuaternion(new THREE.Quaternion());
+  const order = [...hands].sort(a => a.side === 'left' ? -1 : 1);
+  const hp = order.map(x => x.mesh.position);
+  pose(me, h, q, hp);
+  for (const id in others) if (performance.now() - others[id].seen > 3000) drop(id);
+  if ((sendWait -= dt) > 0 || !peer) return;
+  sendWait = .05;
+  const n = [...h.toArray(), ...q.toArray(), ...hp[0].toArray(), ...hp[1].toArray()];
+  links.forEach(c => c.open && c.send({id:peer.id, n}));
+}
+
+// gradient sky dome
+const dome = new THREE.Mesh(new THREE.SphereGeometry(85,24,12), new THREE.ShaderMaterial({
+  side:THREE.BackSide, depthWrite:false,
+  uniforms:{low:{value:new THREE.Color()}, high:{value:new THREE.Color()}},
+  vertexShader:'varying float y; void main(){ y=normalize(position).y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader:'uniform vec3 low,high; varying float y; void main(){ gl_FragColor=vec4(mix(low,high,clamp(y*1.8,0.,1.)),1.); }'
+}));
+scene.add(dome);
+function paint(low,high){ dome.material.uniforms.low.value.set(low); dome.material.uniforms.high.value.set(high); }
+
+// cabin dressing
+function cyl(r,len,x,y,z,axis,m){
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(r,r,len,10), m);
+  o.position.set(x,y,z);
+  if (axis) o.rotation[axis] = Math.PI/2;
+  scene.add(o); return o;
+}
+function slab(x,y,z,w,h,d,color,basic){
+  const o = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), basic ? new THREE.MeshBasicMaterial({color}) : mat(color));
+  o.position.set(x,y,z); scene.add(o); return o;
+}
+const logs = [mat(0x8a5a34), mat(0x764a2a)];
+for (let i=0;i<13;i++){
+  const y = .16+i*.31;
+  for (const k of [-1,1]){
+    cyl(.17,14, L,y,k*6.5, 'z', logs[i%2]);
+    cyl(.17,14, L+k*6.5,y,0, 'x', logs[(i+1)%2]);
+  }
+}
+for (let i=0;i<14;i++) slab(L-6.5+i,.006,0, .97,.01,13, i%2 ? 0x8b6039 : 0x7c5431);
+slab(L,.016,0, 4,.01,3, 0x8e3b32); slab(L,.022,0, 3.4,.01,2.4, 0xd2b48c);
+for (const z of [-6,-2,2,6]) cyl(.14,14, L,4.1,z, 'z', logs[1]);
+for (const k of [-1,1]) for (const z of [-2.5,2.5]){
+  slab(L+k*6.3,1.8,z, .08,1.3,1.7, 0x4a2f1c);
+  slab(L+k*6.25,1.8,z, .06,1.1,1.5, 0x31456b, true);
+  slab(L+k*6.2,1.8,z, .04,1.1,.07, 0x4a2f1c);
+  slab(L+k*6.19,1.8,z, .04,.07,1.5, 0x4a2f1c);
+}
+// pitched roof, gable ends and chimney top
+const tri = new THREE.Shape();
+tri.moveTo(-7,0); tri.lineTo(7,0); tri.lineTo(0,2.7);
+const gable = new THREE.MeshLambertMaterial({color:0x764a2a, side:THREE.DoubleSide});
+for (const k of [-1,1]){
+  const panel = slab(L+k*3.65,5.45,0, 7.8,.16,14.6, 0x6b3428);
+  panel.rotation.z = -k*Math.atan2(2.7,7.3);
+  const end = new THREE.Mesh(new THREE.ShapeGeometry(tri), gable);
+  end.position.set(L,4,k*6.6); scene.add(end);
+}
+cyl(.16,14.6, L,6.8,0, 'x', logs[1]);
+slab(L-6.1,5.6,0, .7,2.6,1.1, 0x88857c);
+solids.push(new THREE.Box3(V(L-7,4.3,-7), V(L+7,6,7))); // ceiling you bump into
+// stone fireplace
+const F = L-5.9;
+slab(F,.15,0, 1,.3,2.4, 0x77746c);
+for (const k of [-1,1]) slab(F,.9,k*.95, .8,1.3,.5, 0x88857c);
+slab(F,1.75,0, .9,.4,2.6, 0x77746c); slab(F-.2,3.2,0, .6,2.6,1.3, 0x88857c);
+slab(F-.35,.9,0, .1,1.3,1.4, 0x120c0a, true);
+const flames = [-.3,0,.3].map(z => {
+  const f = new THREE.Mesh(new THREE.ConeGeometry(.18,.7,8), new THREE.MeshBasicMaterial({color:z ? 0xff7a1a : 0xffc23a}));
+  f.position.set(F,.65,z); scene.add(f); return f;
+});
+for (const z of [-.2,.2]) cyl(.09,.9, F,.38,z, 'x', logs[1]);
+const glow = new THREE.PointLight(0xff8a3a, 1.6, 14, 2);
+glow.position.set(F+.8,1.2,0); scene.add(glow);
+// pines, stars and fireflies outside
+for (let i=0;i<26;i++){
+  const a = i/26*Math.PI*2, r = 12+(i%3)*3;
+  pine(L+Math.cos(a)*r, (i%4)*.6, Math.sin(a)*r, i);
+}
+function specks(n,color,size,place){
+  const pts = [];
+  for (let i=0;i<n;i++) pts.push(place());
+  const p = new THREE.Points(new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.PointsMaterial({color, size, fog:false}));
+  scene.add(p); return p;
+}
+specks(250,0xffffff,.25, () => V(Math.random()-.5, Math.random()*.6+.25, Math.random()-.5).setLength(60).add(V(L,0,0)));
+const flies = specks(40,0xfff3a0,.06, () => V(L+Math.random()*12-6, 1.5+Math.random()*2.5, Math.random()*12-6));
+
+function ambience(time){
+  flames.forEach((f,i) => f.scale.y = 1 + Math.sin(time*7+i*2)*.18 + Math.sin(time*13+i)*.08);
+  glow.intensity = 1.6 + Math.sin(time*9)*.12;
+  flies.position.y = Math.sin(time*.6)*.2;
+  dome.position.copy(rig.position);
+}
+// soft fire crackle, made in code
+let audio, hush;
+function crackle(){
+  if (audio) return audio.resume();
+  audio = new AudioContext();
+  const buf = audio.createBuffer(1, audio.sampleRate*4, audio.sampleRate);
+  const d = buf.getChannelData(0);
+  let low = 0;
+  for (let i=0;i<d.length;i++){
+    low = low*.98 + (Math.random()-.5)*.02;
+    d[i] = low + (Math.random() < .0002 ? Math.random()-.5 : 0);
+  }
+  const src = audio.createBufferSource();
+  src.buffer = buf; src.loop = true;
+  hush = audio.createGain(); hush.gain.value = .25;
+  src.connect(hush).connect(audio.destination); src.start();
+}
+
+function lobby(){
+  start(0); mode = -1;
+  scene.background.set(0x2b3558); scene.fog.color.set(0x3a3f63);
+  scene.fog.near = 14; scene.fog.far = 60;
+  sun.intensity = .2;
+  paint(0x8a6a86, 0x131c3a);
+  bots.forEach(b => b.g.visible = false);
+  rig.position.set(L,0,0);
+}
+function inLobby(head){
+  say('Walk into a portal. Grip = lobby');
+  portals.forEach((p,i) => {
+    p.disc.rotation.z += .02;
+    if (Math.hypot(head.x-p.x, head.z-p.z) < .8) start(i);
+  });
+  for (const k of keys){
+    const on = hands.some(h => h.mesh.position.distanceTo(k.m.position) < .14);
+    if (on && !k.down) press(k.k);
+    k.down = on;
+  }
+}
+
+// horror: find 5 lanterns while the Shade hunts you
+const shade = new THREE.Group();
+const cloak = new THREE.Mesh(new THREE.ConeGeometry(.6,2.4,10), new THREE.MeshLambertMaterial({color:0x111118}));
+cloak.position.y = 1.2; shade.add(cloak);
+for (const k of [-1,1]){
+  const e = new THREE.Mesh(new THREE.SphereGeometry(.07,8,8), new THREE.MeshBasicMaterial({color:0xff1111, fog:false}));
+  e.position.set(k*.13,1.85,.3); shade.add(e);
+}
+scene.add(shade);
+function horror(dt, head){
+  if (done) return say('You lit all 5! Grip = lobby');
+  const to = head.clone().sub(shade.position).setY(0);
+  const d = to.length();
+  if (!safe){
+    shade.position.addScaledVector(to.normalize(), (1.1 + score*.2)*dt);
+    shade.position.y += THREE.MathUtils.clamp(head.y-1.6-shade.position.y, -2*dt, .8*dt);
+  }
+  shade.rotation.y = Math.atan2(to.x,to.z);
+  if (!safe && d < .8 && Math.abs(head.y - shade.position.y - 1.5) < 1.5) return lobby();
+  if (hands.some(h => h.mesh.position.distanceTo(fruit.position) < .4)){
+    if (++score === 5){ done = true; fruit.visible = shade.visible = false; } else moveFruit();
+  }
+  const dx = fruit.position.x-head.x, dz = fruit.position.z-head.z;
+  say(`Lanterns ${score}/5  next: ${Math.hypot(dx,dz)|0}m` + (d < 7 ? '  IT IS CLOSE' : ''));
+}
+lobby();
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 1/30);
+  if (renderer.xr.isPresenting && dt > 0){ move(dt); play(dt); network(dt); }
+  ambience(clock.elapsedTime);
+  if (hush) hush.gain.value = mode === -1 ? .25 : 0;
+  renderer.render(scene, camera);
+});
+
+const go = document.getElementById('go');
+const noVR = () => go.textContent = 'Open this page in your headset browser';
+if (navigator.xr) navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+  if (!ok) return noVR();
+  go.disabled = false;
+  go.textContent = 'Play in VR';
+}).catch(noVR); else noVR();
+go.onclick = async () => {
+  crackle();
+  try {
+    const session = await navigator.xr.requestSession('immersive-vr', {optionalFeatures:['local-floor']});
+    await renderer.xr.setSession(session);
+    lobby();
+  } catch (e) { go.textContent = 'VR did not start. Tap to retry'; }
+};
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
